@@ -59,7 +59,9 @@ async def get_employees(
     db: AsyncSession = Depends(get_async_db),
     current_user = Depends(get_current_user)
 ):
-    query = select(Employee)
+    query = select(Employee, Department).outerjoin(
+        Department, Employee.department_id == Department.id
+    )
     
     if keyword:
         query = query.filter(
@@ -81,13 +83,12 @@ async def get_employees(
     
     query = query.order_by(Employee.id).offset((page - 1) * page_size).limit(page_size)
     result = await db.execute(query)
-    employees = result.scalars().all()
+    rows = result.all()
     
     employee_responses = []
-    for emp in employees:
+    for emp, dept in rows:
         emp_dict = EmployeeResponse.model_validate(emp).model_dump()
-        if emp.department_obj:
-            emp_dict['department_name'] = emp.department_obj.name
+        emp_dict['department_name'] = dept.name if dept else ''
         employee_responses.append(emp_dict)
     
     return PaginatedResponse(
@@ -106,21 +107,18 @@ async def get_employee_detail(
     current_user = Depends(get_current_user)
 ):
     result = await db.execute(
-        select(Employee).filter(Employee.id == employee_id)
+        select(Employee, Department).outerjoin(
+            Department, Employee.department_id == Department.id
+        ).filter(Employee.id == employee_id)
     )
-    employee = result.scalar_one_or_none()
+    row = result.first()
     
-    if not employee:
+    if not row:
         raise HTTPException(status_code=404, detail="员工不存在")
     
+    employee, dept = row
     emp_dict = EmployeeResponse.model_validate(employee).model_dump()
-    if employee.department_obj:
-        emp_dict['department_name'] = employee.department_obj.name
-    
-    latest_stress = await db.execute(
-        select(StressCalculator._model if hasattr(StressCalculator, '_model') else None).filter(
-        ).order_by(desc('date')).limit(1)
-    ) if False else None
+    emp_dict['department_name'] = dept.name if dept else ''
     
     from backend.models import StressRecord, CareTask, TaskStatus
     stress_result = await db.execute(
@@ -164,8 +162,13 @@ async def create_employee(
     await db.refresh(new_emp)
     
     emp_dict = EmployeeResponse.model_validate(new_emp).model_dump()
-    if new_emp.department_obj:
-        emp_dict['department_name'] = new_emp.department_obj.name
+    
+    # 获取部门名称
+    dept_result = await db.execute(
+        select(Department).filter(Department.id == new_emp.department_id)
+    )
+    dept = dept_result.scalar_one_or_none()
+    emp_dict['department_name'] = dept.name if dept else ''
     
     return emp_dict
 
@@ -193,8 +196,13 @@ async def update_employee(
     await db.refresh(employee)
     
     emp_dict = EmployeeResponse.model_validate(employee).model_dump()
-    if employee.department_obj:
-        emp_dict['department_name'] = employee.department_obj.name
+    
+    # 获取部门名称
+    dept_result = await db.execute(
+        select(Department).filter(Department.id == employee.department_id)
+    )
+    dept = dept_result.scalar_one_or_none()
+    emp_dict['department_name'] = dept.name if dept else ''
     
     return emp_dict
 

@@ -1,7 +1,9 @@
+import hashlib
+import base64
+import os
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,16 +12,49 @@ from sqlalchemy.future import select
 from backend.config import settings
 from backend.models import get_async_db, User, UserRole
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    key = hashlib.pbkdf2_hmac(
+        'sha256',
+        password.encode('utf-8'),
+        salt,
+        100000
+    )
+    salt_b64 = base64.b64encode(salt).decode('utf-8')
+    key_b64 = base64.b64encode(key).decode('utf-8')
+    return f"pbkdf2_sha256$100000${salt_b64}${key_b64}"
+
+
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    if not hashed_password or '$' not in hashed_password:
+        return False
+    
+    parts = hashed_password.split('$')
+    if len(parts) != 4:
+        return False
+    
+    algorithm, iterations, salt_b64, key_b64 = parts
+    if algorithm != 'pbkdf2_sha256':
+        return False
+    
+    salt = base64.b64decode(salt_b64)
+    stored_key = base64.b64decode(key_b64)
+    
+    computed_key = hashlib.pbkdf2_hmac(
+        'sha256',
+        plain_password.encode('utf-8'),
+        salt,
+        int(iterations)
+    )
+    
+    return computed_key == stored_key
 
 
 def get_password_hash(password: str) -> str:
-    return pwd_context.hash(password)
+    return hash_password(password)
 
 
 def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:

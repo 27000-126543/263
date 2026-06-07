@@ -70,7 +70,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, markRaw } from 'vue'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { LineChart, PieChart, BarChart } from 'echarts/charts'
@@ -92,10 +92,10 @@ use([
 ])
 
 const stats = ref([
-  { label: '员工总数', value: 0, color: '#409EFF', icon: UserFilled },
-  { label: '平均压力指数', value: 0, color: '#E6A23C', icon: TrendCharts },
-  { label: '高危人数', value: 0, color: '#F56C6C', icon: Warning },
-  { label: '进行中任务', value: 0, color: '#67C23A', icon: Bell }
+  { label: '员工总数', value: 0, color: '#409EFF', icon: markRaw(UserFilled) },
+  { label: '平均压力指数', value: 0, color: '#E6A23C', icon: markRaw(TrendCharts) },
+  { label: '高危人数', value: 0, color: '#F56C6C', icon: markRaw(Warning) },
+  { label: '进行中任务', value: 0, color: '#67C23A', icon: markRaw(Bell) }
 ])
 
 const dashboardData = ref(null)
@@ -199,7 +199,8 @@ const deptChartOption = computed(() => {
         itemStyle: {
           color: params => {
             const colors = ['#67C23A', '#E6A23C', '#F56C6C', '#C0392B']
-            const idx = d.avg_score > 80 ? 3 : d.avg_score > 60 ? 2 : d.avg_score > 30 ? 1 : 0
+            const val = params.value
+            const idx = val > 80 ? 3 : val > 60 ? 2 : val > 30 ? 1 : 0
             return colors[idx]
           }
         },

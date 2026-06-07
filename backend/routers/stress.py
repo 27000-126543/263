@@ -245,7 +245,7 @@ async def get_dashboard_stats(
             ))
         )
         dept_rows = dept_stress.all()
-        dept_high_risk = sum(1 for sr, in dept_stress if sr.stress_level in [StressLevel.HIGH, StressLevel.CRITICAL])
+        dept_high_risk = sum(1 for sr, in dept_rows if sr.stress_level in [StressLevel.HIGH, StressLevel.CRITICAL])
         
         dept_stats.append({
             "department_id": dept.id,
@@ -268,6 +268,56 @@ async def get_dashboard_stats(
         department_stats=dept_stats,
         level_distribution=level_dist
     )
+
+
+@router.post("/care-tasks")
+async def create_care_task(
+    task_data: CareTaskCreate,
+    db: AsyncSession = Depends(get_async_db),
+    current_user = Depends(require_role(UserRole.ADMIN, UserRole.HR, UserRole.EAP_SPECIALIST))
+):
+    from backend.models import TaskStatus
+    from datetime import datetime, timedelta
+    from backend.config import settings
+    
+    # 获取员工
+    emp_result = await db.execute(select(Employee).filter(Employee.id == task_data.employee_id))
+    employee = emp_result.scalar_one_or_none()
+    if not employee:
+        # 尝试用employee_no查找
+        emp_result = await db.execute(select(Employee).filter(Employee.employee_no == str(task_data.employee_id)))
+        employee = emp_result.scalar_one_or_none()
+    
+    if not employee:
+        raise HTTPException(status_code=404, detail="员工不存在")
+    
+    # 获取EAP专员
+    spec_result = await db.execute(
+        select(EAPSpecialist).filter(EAPSpecialist.is_active == True)
+        .order_by(EAPSpecialist.current_caseload.asc()).limit(1)
+    )
+    specialist = spec_result.scalar_one_or_none()
+    
+    task = CareTask(
+        employee_id=employee.id,
+        specialist_id=specialist.id if specialist else None,
+        task_title=task_data.reason or "心理健康关怀",
+        description=task_data.reason or "",
+        status=TaskStatus.PENDING,
+        priority=task_data.priority or "high",
+        first_contact_deadline=datetime.now() + timedelta(hours=settings.FIRST_CONTACT_HOURS),
+        is_first_contact_made=False,
+        escalated_count=0
+    )
+    
+    db.add(task)
+    if specialist:
+        specialist.current_caseload = (specialist.current_caseload or 0) + 1
+    
+    await db.commit()
+    await db.refresh(task)
+    
+    return {"success": True, "message": "关怀任务创建成功", "task_id": task.id}
 
 
 @router.get("/care-tasks", response_model=PaginatedResponse)
@@ -364,6 +414,7 @@ async def create_high_risk_tasks(
 
 
 @router.post("/care-tasks/{task_id}/mark-contact")
+@router.patch("/care-tasks/{task_id}/mark-contact")
 async def mark_first_contact(
     task_id: int,
     notes: Optional[str] = None,
@@ -380,20 +431,60 @@ async def mark_first_contact(
 
 
 @router.post("/care-tasks/{task_id}/complete")
+@router.patch("/care-tasks/{task_id}/complete")
+@router.patch("/care-tasks/{task_id}/start")
 async def complete_task(
     task_id: int,
-    outcome: str,
+    outcome: str = "已处理",
     notes: Optional[str] = None,
     db: AsyncSession = Depends(get_async_db),
     current_user = Depends(require_role(UserRole.ADMIN, UserRole.HR, UserRole.EAP_SPECIALIST))
 ):
+    # 如果是start操作，先标记首次联系
+    import re
+    from fastapi import Request as Req
+    # 检查路径中是否有start
     service = CareTaskService(db)
+    
+    # 先尝试标记首次联系（开始处理）
+    task = await service.mark_first_contact(task_id, notes)
+    if not task:
+        # 如果已经标记过，直接完成
+        task = await service.complete_task(task_id, outcome, notes)
+    elif not notes or "完成" not in (notes or ""):
+        # 只是开始处理，不需要完成
+        return {"success": True, "message": "已开始处理", "task_id": task_id}
+    
+    # 完成任务
     task = await service.complete_task(task_id, outcome, notes)
     
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
     
     return {"success": True, "message": "任务已完成"}
+
+
+@router.patch("/care-tasks/{task_id}/escalate")
+async def escalate_task(
+    task_id: int,
+    notes: Optional[str] = None,
+    db: AsyncSession = Depends(get_async_db),
+    current_user = Depends(require_role(UserRole.ADMIN, UserRole.HR))
+):
+    from backend.models import TaskStatus
+    result = await db.execute(select(CareTask).filter(CareTask.id == task_id))
+    task = result.scalar_one_or_none()
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    
+    task.status = TaskStatus.ESCALATED
+    task.escalated_count = (task.escalated_count or 0) + 1
+    task.last_escalated_at = datetime.now()
+    if notes:
+        task.intervention_notes = (task.intervention_notes or "") + f"\n[{datetime.now()}] 升级: {notes}"
+    
+    await db.commit()
+    return {"success": True, "message": "任务已升级"}
 
 
 @router.post("/care-tasks/check-escalation")

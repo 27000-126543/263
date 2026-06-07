@@ -118,10 +118,11 @@ class StressRecordResponse(BaseModel):
 
 
 class CareTaskBase(BaseModel):
-    employee_id: int
-    task_title: str
+    employee_id: Optional[int] = None
+    task_title: Optional[str] = None
     description: Optional[str] = None
     priority: str = "high"
+    reason: Optional[str] = None
 
 
 class CareTaskCreate(CareTaskBase):

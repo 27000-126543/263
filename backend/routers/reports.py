@@ -1,7 +1,7 @@
 import os
 from datetime import date, datetime, timedelta
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -126,6 +126,7 @@ async def create_appointment(
 
 
 @router.post("/counseling/appointments/{appt_id}/confirm")
+@router.patch("/counseling/appointments/{appt_id}/confirm")
 async def confirm_appointment(
     appt_id: int,
     db: AsyncSession = Depends(get_async_db),
@@ -139,6 +140,7 @@ async def confirm_appointment(
 
 
 @router.post("/counseling/appointments/{appt_id}/complete")
+@router.patch("/counseling/appointments/{appt_id}/complete")
 async def complete_appointment(
     appt_id: int,
     data: AppointmentComplete,
@@ -155,6 +157,24 @@ async def complete_appointment(
     if not appt:
         raise HTTPException(status_code=404, detail="预约不存在")
     return {"success": True, "message": "咨询已完成"}
+
+
+@router.post("/counseling/appointments/{appt_id}/cancel")
+@router.patch("/counseling/appointments/{appt_id}/cancel")
+async def cancel_appointment(
+    appt_id: int,
+    db: AsyncSession = Depends(get_async_db),
+    current_user = Depends(get_current_user)
+):
+    from backend.models import AppointmentStatus
+    result = await db.execute(select(CounselingAppointment).filter(CounselingAppointment.id == appt_id))
+    appt = result.scalar_one_or_none()
+    if not appt:
+        raise HTTPException(status_code=404, detail="预约不存在")
+    
+    appt.status = AppointmentStatus.CANCELLED
+    await db.commit()
+    return {"success": True, "message": "预约已取消"}
 
 
 @router.get("/reports/weekly", response_model=List[WeeklyReportResponse])
@@ -176,9 +196,9 @@ async def get_weekly_reports(
     
     reports = []
     for report, dept in rows:
-        r_dict = WeeklyReportResponse.model_validate(report).model_dump()
+        r_dict = {c.name: getattr(report, c.name) for c in report.__table__.columns}
         r_dict['department_name'] = dept.name if dept else '全体'
-        reports.append(r_dict)
+        reports.append(WeeklyReportResponse.model_validate(r_dict))
     return reports
 
 
@@ -366,12 +386,21 @@ async def generate_monthly_report(
 
 
 @router.get("/reports/{report_id}/download-pdf")
+@router.get("/reports/weekly/{report_id}/pdf")
+@router.get("/reports/monthly/{report_id}/pdf")
 async def download_report_pdf(
     report_id: int,
     report_type: str = Query("weekly", enum=["weekly", "monthly"]),
+    request: Request = None,
     db: AsyncSession = Depends(get_async_db),
     current_user = Depends(get_current_user)
 ):
+    # 根据请求路径自动判断报告类型
+    if request and "/weekly/" in str(request.url):
+        report_type = "weekly"
+    elif request and "/monthly/" in str(request.url):
+        report_type = "monthly"
+    
     if report_type == "weekly":
         result = await db.execute(select(WeeklyReport).filter(WeeklyReport.id == report_id))
         report = result.scalar_one_or_none()
@@ -387,6 +416,7 @@ async def download_report_pdf(
 
 
 @router.get("/exports/interventions")
+@router.get("/reports/interventions/export")
 async def export_interventions(
     format: str = Query("excel", enum=["excel", "pdf"]),
     employee_no: Optional[str] = None,

@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     
     BASE_DIR: str = os.path.dirname(os.path.abspath(__file__))
-    DB_PATH: str = os.path.join(BASE_DIR, 'data', 'mental_health.db')
+    DB_PATH: str = os.path.join(BASE_DIR, 'data', 'mental_health_v2.db')
     LOG_DIR: str = os.path.join(BASE_DIR, 'logs')
     REPORT_DIR: str = os.path.join(BASE_DIR, 'reports')
     EXPORT_DIR: str = os.path.join(BASE_DIR, 'exports')

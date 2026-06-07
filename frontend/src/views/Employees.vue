@@ -10,7 +10,7 @@
     <el-card shadow="hover">
       <el-form :inline="true" :model="queryForm" class="query-form">
         <el-form-item label="姓名">
-          <el-input v-model="queryForm.name" placeholder="输入姓名" clearable />
+          <el-input v-model="queryForm.keyword" placeholder="输入姓名/工号" clearable />
         </el-form-item>
         <el-form-item label="部门">
           <el-select v-model="queryForm.department_id" placeholder="选择部门" clearable style="width: 150px;">
@@ -24,16 +24,16 @@
       </el-form>
       
       <el-table :data="tableData" v-loading="loading" border stripe>
-        <el-table-column prop="employee_id" label="员工编号" width="120" />
-        <el-table-column prop="full_name" label="姓名" width="100" />
+        <el-table-column prop="employee_no" label="员工编号" width="120" />
+        <el-table-column prop="name" label="姓名" width="100" />
         <el-table-column prop="department_name" label="部门" width="120" />
         <el-table-column prop="position" label="职位" width="120" />
         <el-table-column prop="email" label="邮箱" />
         <el-table-column prop="phone" label="电话" width="130" />
-        <el-table-column prop="status" label="状态" width="80" align="center">
+        <el-table-column prop="is_active" label="状态" width="80" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">
-              {{ row.status === 'active' ? '在职' : '离职' }}
+            <el-tag :type="row.is_active ? 'success' : 'info'" size="small">
+              {{ row.is_active ? '在职' : '离职' }}
             </el-tag>
           </template>
         </el-table-column>
@@ -61,13 +61,13 @@
       <el-form :model="employeeForm" :rules="employeeRules" ref="employeeFormRef" label-width="100px">
         <el-row :gutter="20">
           <el-col :span="12">
-            <el-form-item label="员工编号" prop="employee_id">
-              <el-input v-model="employeeForm.employee_id" />
+            <el-form-item label="员工编号" prop="employee_no">
+              <el-input v-model="employeeForm.employee_no" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="姓名" prop="full_name">
-              <el-input v-model="employeeForm.full_name" />
+            <el-form-item label="姓名" prop="name">
+              <el-input v-model="employeeForm.name" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -120,7 +120,7 @@ const departments = ref([])
 const tableData = ref([])
 
 const queryForm = reactive({
-  name: '',
+  keyword: '',
   department_id: null
 })
 
@@ -131,8 +131,8 @@ const pagination = reactive({
 })
 
 const employeeForm = reactive({
-  employee_id: '',
-  full_name: '',
+  employee_no: '',
+  name: '',
   department_id: null,
   position: '',
   email: '',
@@ -140,8 +140,8 @@ const employeeForm = reactive({
 })
 
 const employeeRules = {
-  employee_id: [{ required: true, message: '请输入员工编号', trigger: 'blur' }],
-  full_name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
+  employee_no: [{ required: true, message: '请输入员工编号', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   department_id: [{ required: true, message: '请选择部门', trigger: 'change' }]
 }
 
@@ -160,7 +160,8 @@ const loadData = async () => {
     const params = {
       page: pagination.page,
       page_size: pagination.page_size,
-      ...queryForm
+      keyword: queryForm.keyword,
+      department_id: queryForm.department_id
     }
     Object.keys(params).forEach(k => {
       if (!params[k] && params[k] !== 0) delete params[k]
@@ -177,7 +178,7 @@ const loadData = async () => {
 }
 
 const resetQuery = () => {
-  queryForm.name = ''
+  queryForm.keyword = ''
   queryForm.department_id = null
   pagination.page = 1
   loadData()
@@ -185,7 +186,7 @@ const resetQuery = () => {
 
 const viewDetail = (row) => {
   ElMessageBox.alert(
-    `员工编号: ${row.employee_id}\n姓名: ${row.full_name}\n部门: ${row.department_name}\n职位: ${row.position}\n邮箱: ${row.email}`,
+    `员工编号: ${row.employee_no}\n姓名: ${row.name}\n部门: ${row.department_name}\n职位: ${row.position}\n邮箱: ${row.email}`,
     '员工详情'
   )
 }
